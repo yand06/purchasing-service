@@ -1,3 +1,10 @@
 spring:
   application:
     name: purchasing-service
+server:
+  port: 8083
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: false
