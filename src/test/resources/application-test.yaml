@@ -1,14 +1,21 @@
 spring:
   datasource:
-    url: jdbc:h2:mem:testdb;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:mem:purchasing_test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
   jpa:
     hibernate:
       ddl-auto: create-drop
+  flyway:
+    enabled: false
   kafka:
+    bootstrap-servers: localhost:9092
     admin:
       auto-create: false
     listener:
       auto-startup: false
+management:
+  tracing:
+    sampling:
+      probability: 0.0
