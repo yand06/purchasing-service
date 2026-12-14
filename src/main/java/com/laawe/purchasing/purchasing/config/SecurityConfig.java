@@ -3,12 +3,13 @@ package com.laawe.purchasing.purchasing.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.laawe.purchasing.common.constant.ResponseCode;
 import com.laawe.purchasing.common.response.GenericApiResponse;
+import com.laawe.purchasing.common.security.GatewayHeaderAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -20,31 +21,13 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
-import java.util.List;
-
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
 
     private final ObjectMapper objectMapper;
-
-    @Bean
-    public HeaderAuthenticationFilter headerAuthenticationFilter(
-            @Value("${security.trusted-proxy-addresses}") List<String> trustedProxyAddresses
-    ) {
-        return new HeaderAuthenticationFilter(trustedProxyAddresses);
-    }
-
-    @Bean
-    public FilterRegistrationBean<HeaderAuthenticationFilter> headerAuthenticationFilterRegistration(
-            HeaderAuthenticationFilter headerAuthenticationFilter
-    ) {
-        FilterRegistrationBean<HeaderAuthenticationFilter> registration =
-                new FilterRegistrationBean<>(headerAuthenticationFilter);
-        registration.setEnabled(false);
-        return registration;
-    }
 
     @Bean
     public AuthenticationEntryPoint authEntryPoint() {
@@ -65,13 +48,16 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, HeaderAuthenticationFilter headerAuthenticationFilter) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            @Value("${gateway.shared-secret}") String gatewaySharedSecret
+    ) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/actuator/health/**",
-                                "/actuator/info",
+                                "/actuator/prometheus",
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",
                                 "/v3/api-docs/**",
@@ -84,7 +70,10 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler())
                 )
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .addFilterBefore(headerAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(
+                        new GatewayHeaderAuthenticationFilter(gatewaySharedSecret),
+                        UsernamePasswordAuthenticationFilter.class
+                );
 
         return http.build();
     }

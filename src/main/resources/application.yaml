@@ -26,6 +26,9 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+  security:
+    filter:
+      dispatcher-types: request,error,async
 
 request-topic:
   create-log-topic: system-audit-logs
@@ -34,14 +37,14 @@ request-topic:
 server:
   port: 8083
 
-security:
-  trusted-proxy-addresses: "${TRUSTED_PROXY_ADDRESSES:127.0.0.1,0:0:0:0:0:0:0:1,::1}"
+gateway:
+  shared-secret: ${GATEWAY_SHARED_SECRET}
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   tracing:
     sampling:
       probability: ${TRACING_PROBABILITY:1.0}

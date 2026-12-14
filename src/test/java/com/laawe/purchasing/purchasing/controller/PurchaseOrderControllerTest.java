@@ -1,17 +1,26 @@
 package com.laawe.purchasing.purchasing.controller;
 
+import com.laawe.purchasing.common.constant.GatewayHeaders;
 import com.laawe.purchasing.common.exception.GlobalExceptionHandler;
 import com.laawe.purchasing.common.response.GenericApiResponse;
-import com.laawe.purchasing.purchasing.config.HeaderAuthenticationFilter;
+import com.laawe.purchasing.common.security.GatewayHeaderAuthenticationFilter;
 import com.laawe.purchasing.purchasing.config.SecurityConfig;
+import com.laawe.purchasing.purchasing.config.SecurityExceptionHandler;
 import com.laawe.purchasing.purchasing.dto.response.PurchaseOrderItemResponse;
 import com.laawe.purchasing.purchasing.dto.response.PurchaseOrderResponse;
 import com.laawe.purchasing.purchasing.service.PurchaseOrderService;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -21,6 +30,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -30,9 +40,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = PurchaseOrderController.class)
-@Import({GlobalExceptionHandler.class, SecurityConfig.class, HeaderAuthenticationFilter.class})
+@Import({GlobalExceptionHandler.class, SecurityConfig.class, SecurityExceptionHandler.class})
 @ActiveProfiles("test")
 class PurchaseOrderControllerTest {
+
+    private static final String GATEWAY_SECRET = "test-gateway-secret";
 
     @Autowired
     private MockMvc mockMvc;
@@ -40,48 +52,35 @@ class PurchaseOrderControllerTest {
     @MockitoBean
     private PurchaseOrderService purchaseOrderService;
 
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
-    void getAllWithoutAuthHeadersReturnsUnauthorized() throws Exception {
+    void getAllWithoutGatewayHeadersReturnsUnauthorized() throws Exception {
         mockMvc.perform(get("/api/v1/purchasing/purchase-orders"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("07"));
     }
 
     @Test
-    void requestFromUntrustedProxyAddressReturnsUnauthorized() throws Exception {
+    void requestWithInvalidGatewaySecretReturnsUnauthorized() throws Exception {
         mockMvc.perform(get("/api/v1/purchasing/purchase-orders")
-                        .with(request -> {
-                            request.setRemoteAddr("203.0.113.9");
-                            return request;
-                        })
-                        .header("X-User-ID", UUID.randomUUID().toString())
-                        .header("X-User-Roles", "admin"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("07"));
+                        .header(GatewayHeaders.GATEWAY_SECRET, "wrong-secret")
+                        .header(GatewayHeaders.USER_ID, UUID.randomUUID().toString())
+                        .header(GatewayHeaders.USER_ROLES, "ROLE_ADMIN"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
-    void requestFromIpv4MappedLoopbackProxyAddressIsTrusted() throws Exception {
-        mockMvc.perform(get("/api/v1/purchasing/purchase-orders")
-                        .with(request -> {
-                            request.setRemoteAddr("::ffff:127.0.0.1");
-                            return request;
-                        })
-                        .header("X-User-ID", UUID.randomUUID().toString()))
-                .andExpect(status().isOk());
-    }
-
-    @Test
-    void createWithUserHeaderReturnsOk() throws Exception {
+    void createWithGatewayHeadersReturnsOk() throws Exception {
         when(purchaseOrderService.create(any(), eq("user-1")))
                 .thenReturn(GenericApiResponse.success(purchaseOrderResponse(), "SUCCESSFULLY CREATED PURCHASE ORDER"));
 
         mockMvc.perform(post("/api/v1/purchasing/purchase-orders")
-                        .with(request -> {
-                            request.setRemoteAddr("127.0.0.1");
-                            return request;
-                        })
-                        .header("X-User-ID", "user-1")
+                        .header(GatewayHeaders.GATEWAY_SECRET, GATEWAY_SECRET)
+                        .header(GatewayHeaders.USER_ID, "user-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(validCreateBody()))
                 .andExpect(status().isOk())
@@ -90,32 +89,11 @@ class PurchaseOrderControllerTest {
     }
 
     @Test
-    void createUsesUserNameAsActingUserWhenPresent() throws Exception {
-        when(purchaseOrderService.create(any(), eq("alice")))
-                .thenReturn(GenericApiResponse.success(purchaseOrderResponse(), "SUCCESSFULLY CREATED PURCHASE ORDER"));
-
-        mockMvc.perform(post("/api/v1/purchasing/purchase-orders")
-                        .with(request -> {
-                            request.setRemoteAddr("127.0.0.1");
-                            return request;
-                        })
-                        .header("X-User-ID", UUID.randomUUID().toString())
-                        .header("X-User-Name", "alice")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(validCreateBody()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value("00"));
-    }
-
-    @Test
     void approveWithUserRoleReturnsForbidden() throws Exception {
         mockMvc.perform(post("/api/v1/purchasing/purchase-orders/{idf}/approve", UUID.randomUUID())
-                        .with(request -> {
-                            request.setRemoteAddr("127.0.0.1");
-                            return request;
-                        })
-                        .header("X-User-ID", "user-1")
-                        .header("X-User-Roles", "ROLE_USER"))
+                        .header(GatewayHeaders.GATEWAY_SECRET, GATEWAY_SECRET)
+                        .header(GatewayHeaders.USER_ID, "user-1")
+                        .header(GatewayHeaders.USER_ROLES, "ROLE_USER"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("06"));
     }
@@ -127,12 +105,9 @@ class PurchaseOrderControllerTest {
                 .thenReturn(GenericApiResponse.success(purchaseOrderResponse()));
 
         mockMvc.perform(post("/api/v1/purchasing/purchase-orders/{idf}/approve", idf)
-                        .with(request -> {
-                            request.setRemoteAddr("127.0.0.1");
-                            return request;
-                        })
-                        .header("X-User-ID", "user-1")
-                        .header("X-User-Roles", "ROLE_ADMIN"))
+                        .header(GatewayHeaders.GATEWAY_SECRET, GATEWAY_SECRET)
+                        .header(GatewayHeaders.USER_ID, "user-1")
+                        .header(GatewayHeaders.USER_ROLES, "ROLE_ADMIN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("00"));
     }
@@ -140,11 +115,8 @@ class PurchaseOrderControllerTest {
     @Test
     void createWithEmptyItemsReturnsBadRequest() throws Exception {
         mockMvc.perform(post("/api/v1/purchasing/purchase-orders")
-                        .with(request -> {
-                            request.setRemoteAddr("127.0.0.1");
-                            return request;
-                        })
-                        .header("X-User-ID", "user-1")
+                        .header(GatewayHeaders.GATEWAY_SECRET, GATEWAY_SECRET)
+                        .header(GatewayHeaders.USER_ID, "user-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -155,6 +127,33 @@ class PurchaseOrderControllerTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("02"));
+    }
+
+    @Test
+    void gatewaySecretIsStrippedOnErrorDispatch() throws Exception {
+        assertGatewaySecretStripped(DispatcherType.ERROR);
+    }
+
+    @Test
+    void gatewaySecretIsStrippedOnAsyncDispatch() throws Exception {
+        assertGatewaySecretStripped(DispatcherType.ASYNC);
+    }
+
+    private void assertGatewaySecretStripped(DispatcherType dispatcherType) throws Exception {
+        SecurityContextHolder.clearContext();
+        GatewayHeaderAuthenticationFilter filter = new GatewayHeaderAuthenticationFilter(GATEWAY_SECRET);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setDispatcherType(dispatcherType);
+        request.addHeader(GatewayHeaders.GATEWAY_SECRET, GATEWAY_SECRET);
+        request.addHeader(GatewayHeaders.USER_ID, "user-1");
+        request.addHeader(GatewayHeaders.USER_ROLES, "ROLE_ADMIN");
+        MockFilterChain filterChain = new MockFilterChain();
+
+        filter.doFilter(request, new MockHttpServletResponse(), filterChain);
+
+        HttpServletRequest chained = (HttpServletRequest) filterChain.getRequest();
+        assertThat(chained).isNotNull();
+        assertThat(chained.getHeader(GatewayHeaders.GATEWAY_SECRET)).isNull();
     }
 
     private String validCreateBody() {
