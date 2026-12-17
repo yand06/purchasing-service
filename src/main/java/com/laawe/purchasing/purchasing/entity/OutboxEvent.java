@@ -38,12 +38,14 @@ public class OutboxEvent {
     @Column(name = OUTBOX_EVENT_PAYLOAD, nullable = false, columnDefinition = TEXT)
     private String payload;
 
+    @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(name = OUTBOX_EVENT_STATUS, nullable = false, length = 20)
-    private OutboxStatus status;
+    private OutboxStatus status = OutboxStatus.PENDING;
 
+    @Builder.Default
     @Column(name = OUTBOX_EVENT_RETRY_COUNT, nullable = false)
-    private Integer retryCount;
+    private Integer retryCount = 0;
 
     @Column(name = OUTBOX_EVENT_LAST_ERROR, columnDefinition = TEXT)
     private String lastError;
