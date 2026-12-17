@@ -71,4 +71,18 @@ public class AppConstant {
 
     public static final String SERVICE_NAME = "PURCHASING-SERVICE";
     public static final String TEXT = "TEXT";
+
+    /* T_OUTBOX_EVENT TABLE */
+    public static final String TABLE_OUTBOX_EVENT = "t_outbox_event";
+    public static final String OUTBOX_EVENT_ID = "outbox_event_id";
+    public static final String OUTBOX_EVENT_IDF = "outbox_event_idf";
+    public static final String OUTBOX_EVENT_TYPE = "outbox_event_type";
+    public static final String OUTBOX_EVENT_TOPIC = "outbox_event_topic";
+    public static final String OUTBOX_EVENT_KEY = "outbox_event_key";
+    public static final String OUTBOX_EVENT_PAYLOAD = "outbox_event_payload";
+    public static final String OUTBOX_EVENT_STATUS = "outbox_event_status";
+    public static final String OUTBOX_EVENT_RETRY_COUNT = "outbox_event_retry_count";
+    public static final String OUTBOX_EVENT_LAST_ERROR = "outbox_event_last_error";
+    public static final String OUTBOX_EVENT_CREATED_AT = "outbox_event_created_at";
+    public static final String OUTBOX_EVENT_PUBLISHED_AT = "outbox_event_published_at";
 }
