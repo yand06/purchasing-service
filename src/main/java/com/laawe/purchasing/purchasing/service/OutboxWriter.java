@@ -8,6 +8,8 @@ import com.laawe.purchasing.purchasing.entity.OutboxStatus;
 import com.laawe.purchasing.purchasing.repository.OutboxRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -19,7 +21,11 @@ public class OutboxWriter {
     private final OutboxRepository outboxRepository;
     private final ObjectMapper objectMapper;
 
+    @Transactional(propagation = Propagation.MANDATORY)
     public OutboxEvent enqueue(OutboxEventType eventType, String topic, String messageKey, Object payload) {
+        if (payload == null) {
+            throw new IllegalArgumentException("payload must not be null");
+        }
         String serialized;
         try {
             serialized = objectMapper.writeValueAsString(payload);

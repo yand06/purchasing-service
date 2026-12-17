@@ -20,9 +20,12 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -36,10 +39,12 @@ class OutboxWriterTest {
     private OutboxRepository outboxRepository;
 
     private OutboxWriter outboxWriter;
+    private ObjectMapper objectMapper;
 
     @BeforeEach
     void setUp() {
-        outboxWriter = new OutboxWriter(outboxRepository, new ObjectMapper());
+        objectMapper = new ObjectMapper().findAndRegisterModules();
+        outboxWriter = new OutboxWriter(outboxRepository, objectMapper);
     }
 
     @Test
@@ -50,11 +55,13 @@ class OutboxWriterTest {
         payload.put("status", "DRAFT");
         LocalDateTime before = LocalDateTime.now().minusSeconds(1);
 
-        outboxWriter.enqueue(OutboxEventType.NOTIFICATION, "system-notifications", "key-1", payload);
+        OutboxEvent returned = outboxWriter.enqueue(OutboxEventType.NOTIFICATION, "system-notifications", "key-1", payload);
+        LocalDateTime after = LocalDateTime.now();
 
         ArgumentCaptor<OutboxEvent> captor = ArgumentCaptor.forClass(OutboxEvent.class);
         verify(outboxRepository).save(captor.capture());
         OutboxEvent event = captor.getValue();
+        assertSame(event, returned);
         assertNotNull(event.getIdf());
         assertEquals(OutboxEventType.NOTIFICATION, event.getEventType());
         assertEquals("system-notifications", event.getTopic());
@@ -65,7 +72,8 @@ class OutboxWriterTest {
         assertNull(event.getPublishedAt());
         assertNotNull(event.getCreatedAt());
         assertFalse(event.getCreatedAt().isBefore(before));
-        JsonNode json = new ObjectMapper().readTree(event.getPayload());
+        assertFalse(event.getCreatedAt().isAfter(after));
+        JsonNode json = objectMapper.readTree(event.getPayload());
         assertEquals("PO-1", json.get("poNumber").asText());
         assertEquals("DRAFT", json.get("status").asText());
     }
@@ -88,8 +96,18 @@ class OutboxWriterTest {
                 .thenThrow(new JsonMappingException(null, "boom"));
         OutboxWriter writer = new OutboxWriter(outboxRepository, failingMapper);
 
-        assertThrows(IllegalStateException.class, () -> writer.enqueue(
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> writer.enqueue(
                 OutboxEventType.NOTIFICATION, "system-notifications", "key-1", new Object()));
+
+        assertTrue(ex.getMessage().contains(OutboxEventType.NOTIFICATION.name()));
+        assertInstanceOf(JsonMappingException.class, ex.getCause());
+        verifyNoInteractions(outboxRepository);
+    }
+
+    @Test
+    void nullPayloadIsRejectedBeforeSave() {
+        assertThrows(IllegalArgumentException.class, () -> outboxWriter.enqueue(
+                OutboxEventType.NOTIFICATION, "system-notifications", "key-1", null));
 
         verifyNoInteractions(outboxRepository);
     }
