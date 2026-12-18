@@ -1,6 +1,8 @@
 package com.laawe.purchasing.purchasing.controller;
 
+import com.laawe.purchasing.common.constant.ResponseCode;
 import com.laawe.purchasing.common.constant.GatewayHeaders;
+import com.laawe.purchasing.common.exception.BusinessException;
 import com.laawe.purchasing.common.exception.GlobalExceptionHandler;
 import com.laawe.purchasing.common.response.GenericApiResponse;
 import com.laawe.purchasing.common.security.GatewayHeaderAuthenticationFilter;
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -32,8 +35,10 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -129,6 +134,51 @@ class PurchaseOrderControllerTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("02"));
+    }
+
+    @Test
+    void getAllWithUserRoleHeaderReturnsOk() throws Exception {
+        when(purchaseOrderService.getAll(any(), any(), anyInt(), anyInt(),
+                any(com.laawe.purchasing.purchasing.util.PurchaseOrderAccess.class)))
+                .thenReturn(GenericApiResponse.success(new PageImpl<>(List.of())));
+
+        mockMvc.perform(get("/api/v1/purchasing/purchase-orders")
+                        .header(GatewayHeaders.GATEWAY_SECRET, GATEWAY_SECRET)
+                        .header(GatewayHeaders.USER_ID, "user-1")
+                        .header(GatewayHeaders.USER_ROLES, "ROLE_USER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("00"));
+    }
+
+    @Test
+    void ownershipViolationReturnsForbidden() throws Exception {
+        UUID idf = UUID.randomUUID();
+        doThrow(new BusinessException(ResponseCode.FORBIDDEN,
+                "You do not have access to this purchase order"))
+                .when(purchaseOrderService).cancel(any(UUID.class),
+                        any(com.laawe.purchasing.purchasing.util.PurchaseOrderAccess.class));
+
+        mockMvc.perform(post("/api/v1/purchasing/purchase-orders/{idf}/cancel", idf)
+                        .header(GatewayHeaders.GATEWAY_SECRET, GATEWAY_SECRET)
+                        .header(GatewayHeaders.USER_ID, "user-1")
+                        .header(GatewayHeaders.USER_ROLES, "ROLE_USER"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("06"));
+    }
+
+    @Test
+    void mutationWithoutRoleHeaderStillRequiresGatewayAuth() throws Exception {
+        UUID idf = UUID.randomUUID();
+        doThrow(new BusinessException(ResponseCode.FORBIDDEN,
+                "You do not have access to this purchase order"))
+                .when(purchaseOrderService).cancel(any(UUID.class),
+                        any(com.laawe.purchasing.purchasing.util.PurchaseOrderAccess.class));
+
+        mockMvc.perform(post("/api/v1/purchasing/purchase-orders/{idf}/cancel", idf)
+                        .header(GatewayHeaders.GATEWAY_SECRET, GATEWAY_SECRET)
+                        .header(GatewayHeaders.USER_ID, "user-1"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("06"));
     }
 
     @Test
