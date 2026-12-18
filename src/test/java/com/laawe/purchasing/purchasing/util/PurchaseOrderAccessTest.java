@@ -39,4 +39,20 @@ class PurchaseOrderAccessTest {
 
         assertTrue(PurchaseOrderAccess.from(authentication).isPrivileged());
     }
+
+    @Test
+    void nullAuthenticationYieldsUnprivilegedAccess() {
+        PurchaseOrderAccess access = PurchaseOrderAccess.from(null);
+
+        assertFalse(access.isPrivileged());
+        assertTrue(access.roles().isEmpty());
+    }
+
+    @Test
+    void lowerCaseRoleHeaderIsNormalized() {
+        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
+                "admin-1", null, List.of(new SimpleGrantedAuthority("ROLE_admin")));
+
+        assertTrue(PurchaseOrderAccess.from(authentication).isPrivileged());
+    }
 }

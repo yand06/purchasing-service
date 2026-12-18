@@ -412,6 +412,30 @@ class PurchaseOrderServiceImplTest {
                 .build();
     }
 
+    @Test
+    void getAllRunsForNonPrivilegedUser() {
+        when(purchaseOrderRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
+                any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(org.springframework.data.domain.Page.empty());
+
+        purchaseOrderService.getAll(null, null, 1, 10, access("requester-1", "USER"));
+
+        verify(purchaseOrderRepository).findAll(any(org.springframework.data.jpa.domain.Specification.class),
+                any(org.springframework.data.domain.Pageable.class));
+    }
+
+    @Test
+    void getAllRunsForPrivilegedUser() {
+        when(purchaseOrderRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
+                any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(org.springframework.data.domain.Page.empty());
+
+        purchaseOrderService.getAll(null, null, 1, 10, access("admin-1", "ADMIN"));
+
+        verify(purchaseOrderRepository).findAll(any(org.springframework.data.jpa.domain.Specification.class),
+                any(org.springframework.data.domain.Pageable.class));
+    }
+
     private PurchaseOrderItemRequest item(int quantity, String unitPrice) {
         return PurchaseOrderItemRequest.builder()
                 .itemName("Item " + quantity)

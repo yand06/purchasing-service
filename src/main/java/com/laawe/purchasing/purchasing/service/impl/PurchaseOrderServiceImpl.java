@@ -76,14 +76,19 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             List<Predicate> predicates = new ArrayList<>();
             if (StringUtils.hasText(search)) {
                 String pattern = "%" + escapeLike(search.trim().toLowerCase()) + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("poNumber")), pattern, LIKE_ESCAPE_CHAR),
-                        cb.like(cb.lower(root.get("vendorName")), pattern, LIKE_ESCAPE_CHAR),
-                        cb.like(cb.lower(root.get("requesterUsername")), pattern, LIKE_ESCAPE_CHAR)
-                ));
+                List<Predicate> searchPredicates = new ArrayList<>();
+                searchPredicates.add(cb.like(cb.lower(root.get("poNumber")), pattern, LIKE_ESCAPE_CHAR));
+                searchPredicates.add(cb.like(cb.lower(root.get("vendorName")), pattern, LIKE_ESCAPE_CHAR));
+                if (access.isPrivileged()) {
+                    searchPredicates.add(cb.like(cb.lower(root.get("requesterUsername")), pattern, LIKE_ESCAPE_CHAR));
+                }
+                predicates.add(cb.or(searchPredicates.toArray(new Predicate[0])));
             }
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (!access.isPrivileged()) {
+                predicates.add(cb.equal(root.get("requesterUsername"), access.username()));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
