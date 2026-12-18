@@ -20,7 +20,7 @@ public class NotificationProducerService {
     @Value("${request-topic.create-notification-topic}")
     private String createNotificationTopic;
 
-    public void sendMessage(NotificationRequest notificationRequest) {
+    public CompletableFuture<SendResult<String, Object>> sendMessage(NotificationRequest notificationRequest) {
         String topicName = createNotificationTopic;
         log.info("SENDING NOTIFICATION TO TOPIC --- {}", topicName);
 
@@ -39,5 +39,7 @@ public class NotificationProducerService {
                 );
             }
         });
+
+        return future;
     }
 }

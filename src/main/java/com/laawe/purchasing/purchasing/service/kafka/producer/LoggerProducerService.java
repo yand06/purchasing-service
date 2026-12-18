@@ -18,7 +18,7 @@ public class LoggerProducerService {
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final RequestTopicProperties requestTopicProperties;
 
-    public void sendMessage(LogRequest logRequest) {
+    public CompletableFuture<SendResult<String, Object>> sendMessage(LogRequest logRequest) {
         String topicName = requestTopicProperties.getCreateLogTopic();
         log.info("SENDING LOG TO TOPIC --- {}", topicName);
 
@@ -37,5 +37,7 @@ public class LoggerProducerService {
                 );
             }
         });
+
+        return future;
     }
 }
