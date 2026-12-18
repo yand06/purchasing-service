@@ -110,7 +110,7 @@ public class OutboxRelayService {
         int nextAttempt = event.getRetryCount() + 1;
         String message = failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
         log.warn("OUTBOX EVENT FAILED --- {} TYPE --- {} ATTEMPT --- {}/{} ERROR --- {}",
-                event.getIdf(), event.getEventType(), nextAttempt, maxAttempts, failure);
+                event.getIdf(), event.getEventType(), nextAttempt, maxAttempts, message);
         transactionTemplate.executeWithoutResult(status -> {
             event.setRetryCount(nextAttempt);
             event.setLastError(message);
