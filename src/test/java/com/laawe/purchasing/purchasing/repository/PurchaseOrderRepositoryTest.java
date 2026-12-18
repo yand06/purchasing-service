@@ -7,10 +7,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -74,6 +76,49 @@ class PurchaseOrderRepositoryTest {
                 .anyMatch(item -> item.getIdf().equals(removedItemIdf)));
         assertTrue(reloaded.getItems().stream()
                 .anyMatch(item -> "Keyboard".equals(item.getItemName())));
+    }
+
+    @Test
+    void requesterScopedSpecificationReturnsOnlyOwnedRows() {
+        PurchaseOrder owned = scopedOrder("user-a", "PO-20261217-0001");
+        PurchaseOrder foreign = scopedOrder("user-b", "PO-20261217-0002");
+        purchaseOrderRepository.saveAll(List.of(owned, foreign));
+        entityManager.clear();
+
+        Specification<PurchaseOrder> scoped = (root, query, cb) ->
+                cb.equal(root.get("requesterUsername"), "user-a");
+        List<PurchaseOrder> rows = purchaseOrderRepository.findAll(scoped);
+
+        assertEquals(1, rows.size());
+        assertEquals("user-a", rows.get(0).getRequesterUsername());
+    }
+
+    @Test
+    void searchWithinScopedSpecificationCannotEscapeOwnership() {
+        PurchaseOrder owned = scopedOrder("user-a", "PO-20261217-0003");
+        PurchaseOrder foreign = scopedOrder("user-b", "PO-20261217-0004");
+        purchaseOrderRepository.saveAll(List.of(owned, foreign));
+        entityManager.clear();
+
+        Specification<PurchaseOrder> scopedSearch = (root, query, cb) -> cb.and(
+                cb.like(cb.lower(root.get("poNumber")), "%20261217-%"),
+                cb.equal(root.get("requesterUsername"), "user-a"));
+        List<PurchaseOrder> rows = purchaseOrderRepository.findAll(scopedSearch);
+
+        assertEquals(1, rows.size());
+        assertEquals("user-a", rows.get(0).getRequesterUsername());
+    }
+
+    private PurchaseOrder scopedOrder(String requester, String poNumber) {
+        return PurchaseOrder.builder()
+                .idf(UUID.randomUUID())
+                .poNumber(poNumber)
+                .vendorIdf("vendor-1")
+                .requesterUsername(requester)
+                .status(1)
+                .totalAmount(BigDecimal.ZERO)
+                .createdAt(LocalDateTime.now())
+                .build();
     }
 
     private PurchaseOrderItem item(
