@@ -34,6 +34,15 @@ request-topic:
   create-log-topic: system-audit-logs
   create-notification-topic: system-notifications
 
+outbox:
+  relay:
+    enabled: ${OUTBOX_RELAY_ENABLED:true}
+    fixed-delay-ms: ${OUTBOX_RELAY_FIXED_DELAY_MS:2000}
+    batch-size: ${OUTBOX_RELAY_BATCH_SIZE:50}
+    max-attempts: ${OUTBOX_RELAY_MAX_ATTEMPTS:5}
+    send-timeout-ms: ${OUTBOX_RELAY_SEND_TIMEOUT_MS:10000}
+
+
 server:
   port: 8083
 

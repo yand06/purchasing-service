@@ -21,3 +21,6 @@ management:
   tracing:
     sampling:
       probability: 0.0
+outbox:
+  relay:
+    enabled: false

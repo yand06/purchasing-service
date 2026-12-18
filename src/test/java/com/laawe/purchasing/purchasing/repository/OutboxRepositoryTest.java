@@ -7,14 +7,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @DataJpaTest
 @ActiveProfiles("test")
@@ -81,5 +84,34 @@ class OutboxRepositoryTest {
         assertEquals(0, loaded.getRetryCount());
         assertNull(loaded.getLastError());
         assertNull(loaded.getPublishedAt());
+    }
+
+    @Test
+    void findsPendingOrderedByCreatedAtWithLimitAndCountsByStatus() {
+        OutboxEvent old = event("old", LocalDateTime.of(2026, 12, 17, 9, 0));
+        OutboxEvent mid = event("mid", LocalDateTime.of(2026, 12, 17, 10, 0));
+        OutboxEvent published = event("done", LocalDateTime.of(2026, 12, 17, 8, 0));
+        published.setStatus(OutboxStatus.PUBLISHED);
+        outboxRepository.saveAll(List.of(old, mid, published));
+        outboxRepository.flush();
+
+        List<OutboxEvent> pending =
+                outboxRepository.findByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING, PageRequest.of(0, 1));
+
+        assertEquals(1, pending.size());
+        assertEquals(old.getIdf(), pending.get(0).getIdf());
+        assertEquals(2, outboxRepository.countByStatus(OutboxStatus.PENDING));
+        assertEquals(1, outboxRepository.countByStatus(OutboxStatus.PUBLISHED));
+        assertEquals(0, outboxRepository.countByStatus(OutboxStatus.FAILED));
+    }
+
+    private OutboxEvent event(String topic, LocalDateTime createdAt) {
+        return OutboxEvent.builder()
+                .idf(UUID.randomUUID())
+                .eventType(OutboxEventType.AUDIT_LOG)
+                .topic(topic)
+                .payload("{}")
+                .createdAt(createdAt)
+                .build();
     }
 }
