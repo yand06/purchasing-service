@@ -76,6 +76,9 @@ public class OutboxRelayService {
             log.info("OUTBOX EVENT PUBLISHED --- {} TYPE --- {} TOPIC --- {}",
                     event.getIdf(), event.getEventType(), event.getTopic());
             outboxMetrics.increment(event.getEventType(), PUBLISHED_METRIC);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            markFailure(event, e);
         } catch (Exception e) {
             markFailure(event, e);
         }
@@ -105,11 +108,12 @@ public class OutboxRelayService {
 
     private void markFailure(OutboxEvent event, Exception failure) {
         int nextAttempt = event.getRetryCount() + 1;
+        String message = failure.getMessage() != null ? failure.getMessage() : failure.getClass().getSimpleName();
         log.warn("OUTBOX EVENT FAILED --- {} TYPE --- {} ATTEMPT --- {}/{} ERROR --- {}",
-                event.getIdf(), event.getEventType(), nextAttempt, maxAttempts, failure.getMessage());
+                event.getIdf(), event.getEventType(), nextAttempt, maxAttempts, failure);
         transactionTemplate.executeWithoutResult(status -> {
             event.setRetryCount(nextAttempt);
-            event.setLastError(failure.getMessage());
+            event.setLastError(message);
             event.setStatus(nextAttempt >= maxAttempts ? OutboxStatus.FAILED : OutboxStatus.PENDING);
             outboxRepository.save(event);
         });

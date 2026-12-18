@@ -47,12 +47,15 @@ class OutboxRelayServiceTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
+    private SimpleMeterRegistry meterRegistry;
+
     private OutboxRelayService relayService;
 
     @BeforeEach
     void setUp() {
         when(transactionManager.getTransaction(any())).thenAnswer(invocation -> null);
-        OutboxMetrics outboxMetrics = new OutboxMetrics(new SimpleMeterRegistry(), outboxRepository);
+        meterRegistry = new SimpleMeterRegistry();
+        OutboxMetrics outboxMetrics = new OutboxMetrics(meterRegistry, outboxRepository);
         relayService = new OutboxRelayService(
                 outboxRepository, loggerProducerService, notificationProducerService,
                 new TransactionTemplate(transactionManager), objectMapper,
@@ -71,6 +74,8 @@ class OutboxRelayServiceTest {
         assertEquals(OutboxStatus.PUBLISHED, event.getStatus());
         assertNotNull(event.getPublishedAt());
         assertNull(event.getLastError());
+        assertEquals(1.0, meterRegistry.get("purchasing.outbox.relay.published")
+                .tag("type", "NOTIFICATION").counter().count());
     }
 
     @Test
@@ -86,6 +91,8 @@ class OutboxRelayServiceTest {
         assertEquals(1, event.getRetryCount());
         assertNotNull(event.getLastError());
         assertNull(event.getPublishedAt());
+        assertEquals(1.0, meterRegistry.get("purchasing.outbox.relay.retried")
+                .tag("type", "NOTIFICATION").counter().count());
     }
 
     @Test
@@ -100,6 +107,8 @@ class OutboxRelayServiceTest {
         assertEquals(OutboxStatus.FAILED, event.getStatus());
         assertEquals(2, event.getRetryCount());
         assertNotNull(event.getLastError());
+        assertEquals(1.0, meterRegistry.get("purchasing.outbox.relay.failed")
+                .tag("type", "NOTIFICATION").counter().count());
     }
 
     @Test
