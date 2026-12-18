@@ -72,17 +72,30 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         Pageable pageable = PageRequest.of(safePage - 1, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
 
-        Specification<PurchaseOrder> spec = (root, query, cb) -> {
+        Specification<PurchaseOrder> spec = buildListSpecification(search, status, access);
+
+        Page<PurchaseOrderResponse> result = purchaseOrderRepository.findAll(spec, pageable).map(this::toResponse);
+        return GenericApiResponse.success(result);
+    }
+
+    static Specification<PurchaseOrder> buildListSpecification(
+            String search, Integer status, PurchaseOrderAccess access) {
+        return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (StringUtils.hasText(search)) {
                 String pattern = "%" + escapeLike(search.trim().toLowerCase()) + "%";
-                List<Predicate> searchPredicates = new ArrayList<>();
-                searchPredicates.add(cb.like(cb.lower(root.get("poNumber")), pattern, LIKE_ESCAPE_CHAR));
-                searchPredicates.add(cb.like(cb.lower(root.get("vendorName")), pattern, LIKE_ESCAPE_CHAR));
                 if (access.isPrivileged()) {
-                    searchPredicates.add(cb.like(cb.lower(root.get("requesterUsername")), pattern, LIKE_ESCAPE_CHAR));
+                    predicates.add(cb.or(
+                            cb.like(cb.lower(root.get("poNumber")), pattern, LIKE_ESCAPE_CHAR),
+                            cb.like(cb.lower(root.get("vendorName")), pattern, LIKE_ESCAPE_CHAR),
+                            cb.like(cb.lower(root.get("requesterUsername")), pattern, LIKE_ESCAPE_CHAR)
+                    ));
+                } else {
+                    predicates.add(cb.or(
+                            cb.like(cb.lower(root.get("poNumber")), pattern, LIKE_ESCAPE_CHAR),
+                            cb.like(cb.lower(root.get("vendorName")), pattern, LIKE_ESCAPE_CHAR)
+                    ));
                 }
-                predicates.add(cb.or(searchPredicates.toArray(new Predicate[0])));
             }
             if (status != null) {
                 predicates.add(cb.equal(root.get("status"), status));
@@ -92,9 +105,6 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
-
-        Page<PurchaseOrderResponse> result = purchaseOrderRepository.findAll(spec, pageable).map(this::toResponse);
-        return GenericApiResponse.success(result);
     }
 
     @Override
@@ -392,7 +402,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         return new BusinessException(ResponseCode.BAD_REQUEST, "Invalid status transition");
     }
 
-    private String escapeLike(String value) {
+    private static String escapeLike(String value) {
         return value
                 .replace("\\", "\\\\")
                 .replace("%", "\\%")
