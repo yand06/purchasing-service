@@ -18,6 +18,7 @@ import com.laawe.purchasing.purchasing.util.AuditLogPublisher;
 import com.laawe.purchasing.purchasing.util.GeneralHelper;
 import com.laawe.purchasing.purchasing.util.LogRequestBuilderHelper;
 import com.laawe.purchasing.purchasing.util.NotificationPublisher;
+import com.laawe.purchasing.purchasing.util.PurchaseOrderAccess;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -66,7 +67,7 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
 
     @Override
     @Transactional(readOnly = true)
-    public GenericApiResponse<Page<PurchaseOrderResponse>> getAll(String search, Integer status, int page, int size) {
+    public GenericApiResponse<Page<PurchaseOrderResponse>> getAll(String search, Integer status, int page, int size, PurchaseOrderAccess access) {
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         Pageable pageable = PageRequest.of(safePage - 1, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
@@ -93,8 +94,9 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
 
     @Override
     @Transactional(readOnly = true)
-    public GenericApiResponse<PurchaseOrderResponse> getByIdf(UUID idf) {
+    public GenericApiResponse<PurchaseOrderResponse> getByIdf(UUID idf, PurchaseOrderAccess access) {
         PurchaseOrder purchaseOrder = findPurchaseOrder(idf);
+        requireOwnership(purchaseOrder, access);
         return GenericApiResponse.success(toResponse(purchaseOrder));
     }
 
@@ -135,8 +137,9 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
 
     @Override
     @Transactional
-    public GenericApiResponse<PurchaseOrderResponse> update(UUID idf, UpdatePurchaseOrderRequest request, String user) {
+    public GenericApiResponse<PurchaseOrderResponse> update(UUID idf, UpdatePurchaseOrderRequest request, PurchaseOrderAccess access) {
         PurchaseOrder purchaseOrder = findPurchaseOrder(idf);
+        requireOwnership(purchaseOrder, access);
         if (!STATUS_DRAFT.equals(purchaseOrder.getStatus())) {
             throw new BusinessException(ResponseCode.BAD_REQUEST, "Only DRAFT purchase orders can be updated");
         }
@@ -163,74 +166,79 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         }
         if (request.getItems() != null) {
             oldData.put(PURCHASE_ORDER_TOTAL_AMOUNT, purchaseOrder.getTotalAmount());
-            applyItems(purchaseOrder, request.getItems(), user, LocalDateTime.now());
+            applyItems(purchaseOrder, request.getItems(), access.username(), LocalDateTime.now());
             newData.put(PURCHASE_ORDER_TOTAL_AMOUNT, purchaseOrder.getTotalAmount());
         }
 
-        purchaseOrder.setUpdatedBy(user);
+        purchaseOrder.setUpdatedBy(access.username());
         purchaseOrder.setUpdatedAt(LocalDateTime.now());
         PurchaseOrder saved = savePurchaseOrder(purchaseOrder);
         log.info("PURCHASE ORDER UPDATED WITH IDF {}", saved.getIdf());
 
         auditLogPublisher.publish(LogRequestBuilderHelper.buildDataChangeLog(
-                ACTION_PO_UPDATED, TABLE_PURCHASE_ORDER, saved.getIdf(), oldData, newData, user));
+                ACTION_PO_UPDATED, TABLE_PURCHASE_ORDER, saved.getIdf(), oldData, newData, access.username()));
 
         return GenericApiResponse.success(toResponse(saved), "SUCCESSFULLY UPDATED PURCHASE ORDER");
     }
 
     @Override
     @Transactional
-    public GenericApiResponse<PurchaseOrderResponse> submit(UUID idf, String user) {
+    public GenericApiResponse<PurchaseOrderResponse> submit(UUID idf, PurchaseOrderAccess access) {
         PurchaseOrder purchaseOrder = findPurchaseOrder(idf);
+        requireOwnership(purchaseOrder, access);
         if (!STATUS_DRAFT.equals(purchaseOrder.getStatus())) {
             throw invalidStatusTransition();
         }
         return applyTransition(purchaseOrder, STATUS_SUBMITTED, ACTION_PO_SUBMITTED,
-                "PURCHASE_ORDER_SUBMITTED", "submitted", user);
+                "PURCHASE_ORDER_SUBMITTED", "submitted", access.username());
     }
 
     @Override
     @Transactional
-    public GenericApiResponse<PurchaseOrderResponse> approve(UUID idf, String user) {
+    public GenericApiResponse<PurchaseOrderResponse> approve(UUID idf, PurchaseOrderAccess access) {
         PurchaseOrder purchaseOrder = findPurchaseOrder(idf);
+        requireOwnership(purchaseOrder, access);
         if (!STATUS_SUBMITTED.equals(purchaseOrder.getStatus())) {
             throw invalidStatusTransition();
         }
         return applyTransition(purchaseOrder, STATUS_APPROVED, ACTION_PO_APPROVED,
-                "PURCHASE_ORDER_APPROVED", "approved", user);
+                "PURCHASE_ORDER_APPROVED", "approved", access.username());
     }
 
     @Override
     @Transactional
-    public GenericApiResponse<PurchaseOrderResponse> reject(UUID idf, String user) {
+    public GenericApiResponse<PurchaseOrderResponse> reject(UUID idf, PurchaseOrderAccess access) {
         PurchaseOrder purchaseOrder = findPurchaseOrder(idf);
+        requireOwnership(purchaseOrder, access);
         if (!STATUS_SUBMITTED.equals(purchaseOrder.getStatus())) {
             throw invalidStatusTransition();
         }
         return applyTransition(purchaseOrder, STATUS_REJECTED, ACTION_PO_REJECTED,
-                "PURCHASE_ORDER_REJECTED", "rejected", user);
+                "PURCHASE_ORDER_REJECTED", "rejected", access.username());
     }
 
     @Override
     @Transactional
-    public GenericApiResponse<PurchaseOrderResponse> complete(UUID idf, String user) {
+    public GenericApiResponse<PurchaseOrderResponse> complete(UUID idf, PurchaseOrderAccess access) {
         PurchaseOrder purchaseOrder = findPurchaseOrder(idf);
+        requireOwnership(purchaseOrder, access);
         if (!STATUS_APPROVED.equals(purchaseOrder.getStatus())) {
             throw invalidStatusTransition();
         }
         return applyTransition(purchaseOrder, STATUS_COMPLETED, ACTION_PO_COMPLETED,
-                "PURCHASE_ORDER_COMPLETED", "completed", user);
+                "PURCHASE_ORDER_COMPLETED", "completed", access.username());
     }
 
     @Override
     @Transactional
-    public GenericApiResponse<PurchaseOrderResponse> cancel(UUID idf, String user) {
+    public GenericApiResponse<PurchaseOrderResponse> cancel(UUID idf, PurchaseOrderAccess access) {
         PurchaseOrder purchaseOrder = findPurchaseOrder(idf);
+        requireOwnership(purchaseOrder, access);
         if (!CANCELLABLE_STATUSES.contains(purchaseOrder.getStatus())) {
             throw invalidStatusTransition();
         }
         return applyTransition(purchaseOrder, STATUS_CANCELLED, ACTION_PO_CANCELLED,
-                "PURCHASE_ORDER_CANCELLED", "cancelled", user);
+                "PURCHASE_ORDER_CANCELLED", "cancelled", access.username());
     }
 
     private GenericApiResponse<PurchaseOrderResponse> applyTransition(
@@ -366,6 +374,13 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         return purchaseOrderRepository.findByIdf(idf)
                 .orElseThrow(() -> new BusinessException(ResponseCode.DATA_NOT_FOUND,
                         Translator.toLocale(ResponseCode.DATA_NOT_FOUND.getMessageKey())));
+    }
+
+    private void requireOwnership(PurchaseOrder purchaseOrder, PurchaseOrderAccess access) {
+        if (!access.isPrivileged() && !Objects.equals(purchaseOrder.getRequesterUsername(), access.username())) {
+            throw new BusinessException(ResponseCode.FORBIDDEN,
+                    Translator.toLocale("response.code.purchase_order_not_owner"));
+        }
     }
 
     private BusinessException invalidStatusTransition() {

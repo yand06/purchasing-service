@@ -32,6 +32,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -101,7 +102,8 @@ class PurchaseOrderControllerTest {
     @Test
     void approveWithAdminRoleReturnsOk() throws Exception {
         UUID idf = UUID.randomUUID();
-        when(purchaseOrderService.approve(eq(idf), eq("user-1")))
+        when(purchaseOrderService.approve(eq(idf), argThat(
+                access -> access != null && "user-1".equals(access.username()) && access.isPrivileged())))
                 .thenReturn(GenericApiResponse.success(purchaseOrderResponse()));
 
         mockMvc.perform(post("/api/v1/purchasing/purchase-orders/{idf}/approve", idf)

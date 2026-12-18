@@ -13,6 +13,7 @@ import com.laawe.purchasing.purchasing.entity.PurchaseOrder;
 import com.laawe.purchasing.purchasing.repository.PurchaseOrderRepository;
 import com.laawe.purchasing.purchasing.util.AuditLogPublisher;
 import com.laawe.purchasing.purchasing.util.NotificationPublisher;
+import com.laawe.purchasing.purchasing.util.PurchaseOrderAccess;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -26,6 +27,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.laawe.purchasing.purchasing.constant.AppConstant.STATUS_APPROVED;
@@ -53,6 +55,10 @@ class PurchaseOrderServiceImplTest {
 
     @InjectMocks
     private PurchaseOrderServiceImpl purchaseOrderService;
+
+    private PurchaseOrderAccess access(String user, String... roles) {
+        return new PurchaseOrderAccess(user, Set.of(roles));
+    }
 
     @Test
     void createComputesTotalAmountAndSetsDraftStatus() {
@@ -142,7 +148,7 @@ class PurchaseOrderServiceImplTest {
         when(purchaseOrderRepository.findByIdf(idf)).thenReturn(Optional.of(purchaseOrder(idf, STATUS_APPROVED)));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> purchaseOrderService.update(idf, UpdatePurchaseOrderRequest.builder().notes("changed").build(), "user-1"));
+                () -> purchaseOrderService.update(idf, UpdatePurchaseOrderRequest.builder().notes("changed").build(), access("requester-1", "USER")));
 
         assertEquals(ResponseCode.BAD_REQUEST, ex.getResponseCode());
         verify(purchaseOrderRepository, never()).save(any());
@@ -168,7 +174,7 @@ class PurchaseOrderServiceImplTest {
                 .items(List.of(item(2, "10.50"), item(3, "5.00")))
                 .build();
 
-        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.update(idf, request, "user-1");
+        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.update(idf, request, access("requester-1", "USER"));
 
         assertEquals(2, response.getData().items().size());
         assertEquals(0, new BigDecimal("36.00").compareTo(response.getData().totalAmount()));
@@ -190,7 +196,7 @@ class PurchaseOrderServiceImplTest {
                 .vendorName("")
                 .build();
 
-        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.update(idf, request, "user-1");
+        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.update(idf, request, access("requester-1", "USER"));
 
         assertEquals(purchaseOrder.getVendorIdf(), response.getData().vendorIdf());
         assertEquals("PT Alpha", response.getData().vendorName());
@@ -205,7 +211,7 @@ class PurchaseOrderServiceImplTest {
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> purchaseOrderService.update(idf,
-                        UpdatePurchaseOrderRequest.builder().notes("changed").build(), "user-1"));
+                        UpdatePurchaseOrderRequest.builder().notes("changed").build(), access("requester-1", "USER")));
 
         assertEquals(ResponseCode.BAD_REQUEST, ex.getResponseCode());
     }
@@ -218,7 +224,7 @@ class PurchaseOrderServiceImplTest {
         when(purchaseOrderRepository.save(any(PurchaseOrder.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.submit(idf, "user-1");
+        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.submit(idf, access("requester-1", "USER"));
 
         assertEquals("SUBMITTED", response.getData().status());
         assertEquals(STATUS_SUBMITTED, purchaseOrder.getStatus());
@@ -240,7 +246,7 @@ class PurchaseOrderServiceImplTest {
         when(purchaseOrderRepository.findByIdf(idf)).thenReturn(Optional.of(purchaseOrder(idf, STATUS_APPROVED)));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> purchaseOrderService.submit(idf, "user-1"));
+                () -> purchaseOrderService.submit(idf, access("requester-1", "USER")));
 
         assertEquals(ResponseCode.BAD_REQUEST, ex.getResponseCode());
         verify(purchaseOrderRepository, never()).save(any());
@@ -255,7 +261,7 @@ class PurchaseOrderServiceImplTest {
         when(purchaseOrderRepository.save(any(PurchaseOrder.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.approve(idf, "admin-1");
+        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.approve(idf, access("admin-1", "ADMIN"));
 
         assertEquals("APPROVED", response.getData().status());
         assertEquals(STATUS_APPROVED, purchaseOrder.getStatus());
@@ -271,7 +277,7 @@ class PurchaseOrderServiceImplTest {
         when(purchaseOrderRepository.save(any(PurchaseOrder.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.reject(idf, "admin-1");
+        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.reject(idf, access("admin-1", "ADMIN"));
 
         assertEquals("REJECTED", response.getData().status());
         assertEquals(STATUS_REJECTED, purchaseOrder.getStatus());
@@ -289,7 +295,7 @@ class PurchaseOrderServiceImplTest {
         when(purchaseOrderRepository.save(any(PurchaseOrder.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.complete(idf, "user-1");
+        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.complete(idf, access("requester-1", "USER"));
 
         assertEquals("COMPLETED", response.getData().status());
         assertEquals(STATUS_COMPLETED, purchaseOrder.getStatus());
@@ -305,7 +311,7 @@ class PurchaseOrderServiceImplTest {
         when(purchaseOrderRepository.save(any(PurchaseOrder.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.cancel(idf, "user-1");
+        GenericApiResponse<PurchaseOrderResponse> response = purchaseOrderService.cancel(idf, access("requester-1", "USER"));
 
         assertEquals("CANCELLED", response.getData().status());
         assertEquals(STATUS_CANCELLED, purchaseOrder.getStatus());
@@ -319,7 +325,7 @@ class PurchaseOrderServiceImplTest {
         when(purchaseOrderRepository.findByIdf(idf)).thenReturn(Optional.of(purchaseOrder(idf, STATUS_APPROVED)));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> purchaseOrderService.cancel(idf, "user-1"));
+                () -> purchaseOrderService.cancel(idf, access("requester-1", "USER")));
 
         assertEquals(ResponseCode.BAD_REQUEST, ex.getResponseCode());
         verify(purchaseOrderRepository, never()).save(any());
@@ -331,9 +337,70 @@ class PurchaseOrderServiceImplTest {
         UUID idf = UUID.randomUUID();
         when(purchaseOrderRepository.findByIdf(idf)).thenReturn(Optional.empty());
 
-        BusinessException ex = assertThrows(BusinessException.class, () -> purchaseOrderService.getByIdf(idf));
+        BusinessException ex = assertThrows(BusinessException.class, () -> purchaseOrderService.getByIdf(idf, access("user-1", "USER")));
 
         assertEquals(ResponseCode.DATA_NOT_FOUND, ex.getResponseCode());
+    }
+
+    @Test
+    void updateRejectsNonOwnerWithoutPrivilegedRole() {
+        UUID idf = UUID.randomUUID();
+        when(purchaseOrderRepository.findByIdf(idf)).thenReturn(Optional.of(purchaseOrder(idf, STATUS_DRAFT)));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> purchaseOrderService.update(idf, UpdatePurchaseOrderRequest.builder().notes("x").build(),
+                        access("intruder-1", "USER")));
+
+        assertEquals(ResponseCode.FORBIDDEN, ex.getResponseCode());
+        verify(purchaseOrderRepository, never()).save(any());
+    }
+
+    @Test
+    void ownerCanMutateOwnPurchaseOrder() {
+        UUID idf = UUID.randomUUID();
+        when(purchaseOrderRepository.findByIdf(idf)).thenReturn(Optional.of(purchaseOrder(idf, STATUS_DRAFT)));
+        when(purchaseOrderRepository.save(any(PurchaseOrder.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        GenericApiResponse<PurchaseOrderResponse> response =
+                purchaseOrderService.submit(idf, access("requester-1", "USER"));
+
+        assertEquals("SUBMITTED", response.getData().status());
+    }
+
+    @Test
+    void adminCanMutateForeignPurchaseOrder() {
+        UUID idf = UUID.randomUUID();
+        when(purchaseOrderRepository.findByIdf(idf)).thenReturn(Optional.of(purchaseOrder(idf, STATUS_DRAFT)));
+        when(purchaseOrderRepository.save(any(PurchaseOrder.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        GenericApiResponse<PurchaseOrderResponse> response =
+                purchaseOrderService.submit(idf, access("admin-1", "ADMIN"));
+
+        assertEquals("SUBMITTED", response.getData().status());
+    }
+
+    @Test
+    void getByIdfRejectsNonOwnerWithoutPrivilegedRole() {
+        UUID idf = UUID.randomUUID();
+        when(purchaseOrderRepository.findByIdf(idf)).thenReturn(Optional.of(purchaseOrder(idf, STATUS_DRAFT)));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> purchaseOrderService.getByIdf(idf, access("intruder-1", "USER")));
+
+        assertEquals(ResponseCode.FORBIDDEN, ex.getResponseCode());
+    }
+
+    @Test
+    void getByIdfAllowsAdminForForeignPurchaseOrder() {
+        UUID idf = UUID.randomUUID();
+        when(purchaseOrderRepository.findByIdf(idf)).thenReturn(Optional.of(purchaseOrder(idf, STATUS_DRAFT)));
+
+        GenericApiResponse<PurchaseOrderResponse> response =
+                purchaseOrderService.getByIdf(idf, access("admin-1", "ADMIN"));
+
+        assertEquals(idf, response.getData().idf());
     }
 
     private CreatePurchaseOrderRequest createRequest() {
